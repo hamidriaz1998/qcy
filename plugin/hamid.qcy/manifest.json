@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "hamid.qcy",
+  "name": "QCY",
+  "version": "1.0.0",
+  "author": "hamid",
+  "license": "MIT",
+  "description": "QCY earbud noise control, audio toggles, parametric EQ, gestures, device settings, and battery via the qcy Go CLI.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "QCY",
+    "description": "Control QCY earbuds (ANC, LDAC, multipoint, EQ, wear detection, gestures, battery).",
+    "category": "Audio",
+    "aliases": ["qcy", "buds", "earbuds", "anc", "transparency"],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "showBattery": true,
+      "showMode": false
+    },
+    "schema": [
+      { "key": "showBattery", "type": "boolean", "label": "Show battery percent in the bar" },
+      { "key": "showMode", "type": "boolean", "label": "Show the noise mode name in the bar" }
+    ]
+  }
+}

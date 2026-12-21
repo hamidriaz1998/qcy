@@ -1,0 +1,5 @@
+*.apk
+/qcy
+*.log
+*.out
+.DS_Store

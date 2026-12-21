@@ -44,11 +44,29 @@ const (
 	cmdRequestData byte = 0xFE
 )
 
-// ANC mode IDs (CMD 0x17 byte 0).
+// ANC mode IDs (CMD 0x17 byte 0) and sub-scenes (byte 1) confirmed live on 0x5D45 v3.0.13:
+//
+//	Normal:       (2, 0, 0)
+//	ANC Scene 1:  (1, 1, 0..2)
+//	ANC Scene 2:  (1, 2, 0..2)
+//	ANC Scene 3:  (1, 3, 0..2)
+//	ANC Wind:     (1, 4, 0)
+//	ANC Adaptive: (1, 5, 0)
+//	Transparency: (3, 1, 1..6)
+//	Vocal trans:  (3, 2, 0)
 const (
 	ancModeANC          byte = 1
 	ancModeNormal       byte = 2
 	ancModeTransparency byte = 3
+
+	ancScene1        byte = 1
+	ancScene2        byte = 2
+	ancScene3        byte = 3
+	ancSceneWind     byte = 4
+	ancSceneAdaptive byte = 5
+
+	transSceneAmbient byte = 1
+	transSceneVocal   byte = 2
 )
 
 // Gesture key IDs (char 0000000d).
@@ -243,9 +261,12 @@ type BatteryState struct {
 
 type ANCState struct {
 	Mode     string `json:"mode"`
+	Scene    string `json:"scene,omitempty"`
 	ModeID   byte   `json:"modeId"`
 	SubScene byte   `json:"subScene"`
 	Level    byte   `json:"level"`
+	MinLevel byte   `json:"minLevel"`
+	MaxLevel byte   `json:"maxLevel"`
 }
 
 type VolumeState struct {
@@ -324,30 +345,69 @@ type DeviceState struct {
 func boolPtr(b bool) *bool { return &b }
 func intPtr(i int) *int    { return &i }
 
-func ancModeName(id byte) string {
-	switch id {
-	case ancModeANC:
-		return "anc"
+func ancSceneInfo(modeID, subScene byte) (modeName, sceneName string, minLvl, maxLvl byte) {
+	switch modeID {
 	case ancModeNormal:
-		return "off"
+		return "off", "off", 0, 0
+	case ancModeANC:
+		switch subScene {
+		case ancScene1:
+			return "anc", "indoor", 0, 2
+		case ancScene2:
+			return "anc", "commute", 0, 2
+		case ancScene3:
+			return "anc", "noisy", 0, 2
+		case ancSceneWind:
+			return "anc", "wind", 0, 0
+		case ancSceneAdaptive:
+			return "adaptive", "adaptive", 0, 0
+		default:
+			return "anc", fmt.Sprintf("scene-%d", subScene), 0, 2
+		}
 	case ancModeTransparency:
-		return "transparency"
+		if subScene == transSceneVocal {
+			return "transparency", "vocal", 0, 0
+		}
+		return "transparency", "ambient", 1, 6
 	default:
-		return fmt.Sprintf("mode-%d", id)
+		return fmt.Sprintf("mode-%d", modeID), "", 0, 0
 	}
 }
 
-func parseANCMode(s string) (byte, error) {
+func parseANCMode(s string) (mode, subScene, defaultLevel byte, err error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "anc", "on", "nc":
-		return ancModeANC, nil
 	case "off", "normal", "none":
-		return ancModeNormal, nil
+		return ancModeNormal, 0, 0, nil
+	case "anc", "on", "nc":
+		return ancModeANC, ancScene1, 0, nil
+	case "indoor", "scene1", "s1":
+		return ancModeANC, ancScene1, 0, nil
+	case "commute", "commuting", "traffic", "scene2", "s2":
+		return ancModeANC, ancScene2, 0, nil
+	case "noisy", "crowd", "scene3", "s3":
+		return ancModeANC, ancScene3, 0, nil
+	case "wind", "anti-wind", "scene4", "s4":
+		return ancModeANC, ancSceneWind, 0, nil
+	case "adaptive", "auto", "scene5", "s5":
+		return ancModeANC, ancSceneAdaptive, 0, nil
 	case "transparency", "transparent", "pass", "passthrough", "ambient":
-		return ancModeTransparency, nil
+		return ancModeTransparency, transSceneAmbient, 1, nil
+	case "vocal", "voice":
+		return ancModeTransparency, transSceneVocal, 0, nil
 	default:
-		return 0, fmt.Errorf("unknown ANC mode %q (use: off, anc, transparency)", s)
+		return 0, 0, 0, fmt.Errorf("unknown ANC mode %q (use: off, anc, indoor, commute, noisy, wind, adaptive, transparency, vocal)", s)
 	}
+}
+
+func clampANCLevel(modeID, subScene, level byte) byte {
+	_, _, minLvl, maxLvl := ancSceneInfo(modeID, subScene)
+	if level < minLvl {
+		return minLvl
+	}
+	if level > maxLvl {
+		return maxLvl
+	}
+	return level
 }
 
 func parseBattery(data []byte) (*BatteryState, error) {
@@ -507,13 +567,16 @@ func (s *DeviceState) applyTLV(t TLV) {
 		}
 	case cmdANCSetting:
 		if len(t.Data) >= 3 {
-			mode := ancModeName(t.Data[0])
+			mode, scene, minLvl, maxLvl := ancSceneInfo(t.Data[0], t.Data[1])
 			s.Mode = mode
 			s.ANC = &ANCState{
 				Mode:     mode,
+				Scene:    scene,
 				ModeID:   t.Data[0],
 				SubScene: t.Data[1],
 				Level:    t.Data[2],
+				MinLevel: minLvl,
+				MaxLevel: maxLvl,
 			}
 		}
 	case cmdPairName:

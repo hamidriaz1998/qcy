@@ -61,8 +61,14 @@ Panel {
     if (!state.connected) return "Not connected"
     if (!state.control) return "Connecting to controls…"
     var s = state.modeLabel(state.shownMode)
-    if (state.anc && state.shownMode === "anc")
-      s += " · S" + state.anc.subScene + " L" + state.anc.level
+    if (state.anc) {
+      if (state.shownMode === "anc" && state.anc.scene)
+        s += " · " + state.anc.scene.charAt(0).toUpperCase() + state.anc.scene.slice(1)
+      else if (state.shownMode === "transparency" && state.anc.scene === "vocal")
+        s += " · Vocal"
+      if (state.anc.maxLevel > 0 && state.shownMode !== "off" && state.shownMode !== "adaptive")
+        s += " L" + state.anc.level + "/" + state.anc.maxLevel
+    }
     return s
   }
 
@@ -110,7 +116,7 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Math.max(Style.space(360), modeGroup.implicitWidth))
+    contentWidth: panel.fittedContentWidth(Math.max(Style.space(410), modeGroup.implicitWidth))
     contentHeight: panel.fittedContentHeight(Math.min(column.implicitHeight, Style.space(620)))
 
     PanelKeyCatcher {
@@ -211,7 +217,7 @@ Panel {
 
             Row {
               id: modeGroup
-              spacing: Style.spacing.md
+              spacing: Style.spacing.sm
 
               Repeater {
                 model: Qcy.QcyState.modes
@@ -223,14 +229,46 @@ Panel {
               }
             }
 
+            // 5 ANC modes: 3 adjustable scenes (Indoor/Commute/Noisy), Wind, Adaptive.
+            Flow {
+              width: parent.width
+              spacing: Style.spacing.sm
+              visible: Qcy.QcyState.shownMode === "anc" || Qcy.QcyState.shownMode === "adaptive"
+
+              Repeater {
+                model: Qcy.QcyState.ancScenes
+                Chip {
+                  text: modelData.label
+                  selected: Qcy.QcyState.anc && Qcy.QcyState.anc.modeId === 1 && Qcy.QcyState.anc.subScene === modelData.subScene
+                  onClicked: Qcy.QcyState.setAncScene(modelData.value)
+                }
+              }
+            }
+
+            // Transparency variants: Ambient (levels 1-6) vs Vocal enhance.
+            Row {
+              spacing: Style.spacing.sm
+              visible: Qcy.QcyState.shownMode === "transparency"
+
+              Repeater {
+                model: Qcy.QcyState.transparencyVariants
+                Chip {
+                  text: modelData.label
+                  selected: Qcy.QcyState.anc && Qcy.QcyState.anc.modeId === 3 && Qcy.QcyState.anc.subScene === modelData.subScene
+                  onClicked: Qcy.QcyState.setTransparency(modelData.value, Qcy.QcyState.anc ? Qcy.QcyState.anc.level : 1)
+                }
+              }
+            }
+
             Item {
               width: parent.width
               height: Style.spacing.controlHeight
-              visible: Qcy.QcyState.anc !== null && Qcy.QcyState.shownMode !== "off"
+              visible: Qcy.QcyState.anc !== null && Qcy.QcyState.anc.maxLevel > 0
+                && (Qcy.QcyState.shownMode === "anc" || Qcy.QcyState.shownMode === "transparency")
 
               Text {
                 id: ancSceneLabel
-                text: "Scene / Level"
+                text: Qcy.QcyState.shownMode === "transparency" ? "Transparency level" : "ANC strength"
                 color: root.contentForeground
                 font.family: root.contentFontFamily
                 font.pixelSize: Style.font.bodySmall
@@ -246,21 +284,29 @@ Panel {
                 anchors.right: ancLevelValue.left
                 anchors.rightMargin: Style.space(8)
                 anchors.verticalCenter: parent.verticalCenter
-                minimum: 0
-                maximum: 3
+                minimum: Qcy.QcyState.anc ? Qcy.QcyState.anc.minLevel : 0
+                maximum: Qcy.QcyState.anc ? Qcy.QcyState.anc.maxLevel : 2
                 step: 1
                 value: Qcy.QcyState.anc ? Qcy.QcyState.anc.level : 0
                 onReleased: function(v) {
-                  var s = Qcy.QcyState.anc ? Qcy.QcyState.anc.subScene : 0
-                  Qcy.QcyState.setMode(Qcy.QcyState.shownMode, s, v)
+                  var anc = Qcy.QcyState.anc
+                  if (!anc) return
+                  if (Qcy.QcyState.shownMode === "transparency")
+                    Qcy.QcyState.setTransparency("ambient", v)
+                  else
+                    Qcy.QcyState.setMode("anc", anc.subScene, v)
                 }
               }
 
               Text {
                 id: ancLevelValue
-                width: Style.space(28)
+                width: Style.space(36)
                 horizontalAlignment: Text.AlignRight
-                text: Math.round(ancLevelSlider.dragging ? ancLevelSlider.liveValue : (Qcy.QcyState.anc ? Qcy.QcyState.anc.level : 0))
+                text: {
+                  var anc = Qcy.QcyState.anc
+                  var cur = Math.round(ancLevelSlider.dragging ? ancLevelSlider.liveValue : (anc ? anc.level : 0))
+                  return cur + "/" + (anc ? anc.maxLevel : 2)
+                }
                 color: root.dimForeground
                 font.family: root.contentFontFamily
                 font.pixelSize: Style.font.bodySmall

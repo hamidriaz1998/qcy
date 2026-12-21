@@ -13,7 +13,7 @@ Tested on a QCY Wuqi-chipset model (vendor ID `0x5D45`, firmware `v3.0.13`) adve
 | --- | --- | --- |
 | Battery & charging (L / R / Case) | `qcy status` | Bar + panel + low-battery notifications |
 | Firmware version (L / R) | `qcy status` | Device section |
-| Noise control (`off` / `anc` / `transparency`, scene & level) | `qcy mode <mode> [subScene] [level]` | Bar right-click cycle + panel controls |
+| Noise control (Normal, 5 ANC modes incl. Adaptive & Wind, Transparency levels 1–6 & Vocal) | `qcy mode <mode> [level]`, `qcy transparency <1-6\|vocal>` | Bar right-click cycle + scene chips + level sliders |
 | Game / low-latency mode | `qcy game <on\|off>` | Toggle |
 | Sleep mode | `qcy sleep <on\|off>` | Toggle |
 | LDAC codec | `qcy ldac <on\|off>` | Toggle |
@@ -66,7 +66,11 @@ The plugin runs `~/go/bin/qcy watch` first and falls back to `qcy` on `PATH`.
 qcy status                 # human-readable status
 qcy status --json          # JSON state snapshot
 qcy watch                  # stream JSON state lines; accept commands on stdin
-qcy mode anc               # off | anc | transparency (optional subScene & level)
+qcy mode anc               # off | anc | adaptive | indoor | commute | noisy | wind | transparency | vocal
+qcy mode adaptive          # Adaptive ANC (mode=1, subScene=5)
+qcy anc noisy 2            # ANC scene 3, level 2 (0-2)
+qcy transparency 5         # Transparency level 5 (1-6)
+qcy transparency vocal     # Vocal-enhanced transparency (mode=3, subScene=2)
 qcy game on
 qcy ldac on
 qcy prompt-volume 6
@@ -97,7 +101,14 @@ omarchy-shell ipc call hamid.qcy mode anc
   - `0000000d`: touch gesture key/action pairs
 - Framing: `[0xFF] [payload_len] [cmd_id] [len] [data...]`; query with `[0xFF, 0x03, 0xFE, 0x01, cmd_id]`.
 - Prompt tone volume (`0x1D`) uses the 2-byte payload `[level, 0x00]` on newer firmware.
-- Firmware enforces a ~500 ms cooldown between consecutive ANC mode changes.
+- ANC modes (`0x17`, `[modeId, subScene, level]`):
+  - Normal: `(2, 0, 0)`
+  - ANC scenes 1–3 (`indoor`/`commute`/`noisy`): `(1, 1..3, 0..2)`
+  - Wind ANC: `(1, 4, 0)`
+  - Adaptive ANC: `(1, 5, 0)`
+  - Transparency ambient (levels 1–6): `(3, 1, 1..6)`
+  - Transparency vocal enhance: `(3, 2, 0)`
+- Firmware enforces a cooldown (~1.5–2.5 s) between consecutive ANC mode changes.
 
 ## Development
 

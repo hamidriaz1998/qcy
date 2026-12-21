@@ -56,7 +56,21 @@ Item {
   readonly property var modes: [
     { value: "off", label: "Normal", glyph: "󱡑" },
     { value: "anc", label: "ANC", glyph: "󱡏" },
+    { value: "adaptive", label: "Adaptive", glyph: "󱡐" },
     { value: "transparency", label: "Transparent", glyph: "󰟅" }
+  ]
+
+  readonly property var ancScenes: [
+    { value: "indoor", label: "Indoor", subScene: 1, maxLevel: 2 },
+    { value: "commute", label: "Commute", subScene: 2, maxLevel: 2 },
+    { value: "noisy", label: "Noisy", subScene: 3, maxLevel: 2 },
+    { value: "wind", label: "Wind", subScene: 4, maxLevel: 0 },
+    { value: "adaptive", label: "Adaptive", subScene: 5, maxLevel: 0 }
+  ]
+
+  readonly property var transparencyVariants: [
+    { value: "ambient", label: "Ambient (1–6)", subScene: 1, minLevel: 1, maxLevel: 6 },
+    { value: "vocal", label: "Vocal enhance", subScene: 2, minLevel: 0, maxLevel: 0 }
   ]
 
   readonly property var switchList: [
@@ -123,14 +137,41 @@ Item {
 
   function setMode(value, subScene, level) {
     if (!control) return
-    pendingMode = value
+    pendingMode = (value === "indoor" || value === "commute" || value === "noisy" || value === "wind")
+      ? "anc"
+      : (value === "vocal" ? "transparency" : value)
     pendingTimeout.restart()
     var cmd = "mode " + value
     if (typeof subScene === "number") {
       cmd += " " + Math.round(subScene)
       if (typeof level === "number") cmd += " " + Math.round(level)
+    } else if (typeof level === "number") {
+      cmd += " " + Math.round(level)
     }
     send(cmd)
+  }
+
+  function setAncScene(scene, level) {
+    if (!control) return
+    if (scene === "adaptive") {
+      setMode("adaptive")
+      return
+    }
+    if (typeof level === "number") {
+      setMode(scene, undefined, Math.round(level))
+    } else {
+      setMode(scene)
+    }
+  }
+
+  function setTransparency(variant, level) {
+    if (!control) return
+    if (variant === "vocal") {
+      setMode("vocal")
+      return
+    }
+    var lvl = typeof level === "number" ? Math.max(1, Math.min(6, Math.round(level))) : 1
+    setMode("transparency", 1, lvl)
   }
 
   function cycleMode() {

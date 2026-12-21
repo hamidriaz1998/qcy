@@ -105,3 +105,40 @@ func TestLiveBatteryVersionKeysAdvEQ(t *testing.T) {
 		t.Fatalf("EQ round-trip mismatch:\ngot:  %x\nwant: %x", reencoded, eqFrame)
 	}
 }
+
+func TestANCScenesAndLevels(t *testing.T) {
+	cases := []struct {
+		data       []byte
+		wantMode   string
+		wantScene  string
+		wantMin    byte
+		wantMax    byte
+		wantLevel  byte
+	}{
+		{[]byte{2, 0, 0}, "off", "off", 0, 0, 0},
+		{[]byte{1, 1, 2}, "anc", "indoor", 0, 2, 2},
+		{[]byte{1, 2, 1}, "anc", "commute", 0, 2, 1},
+		{[]byte{1, 3, 2}, "anc", "noisy", 0, 2, 2},
+		{[]byte{1, 4, 0}, "anc", "wind", 0, 0, 0},
+		{[]byte{1, 5, 0}, "adaptive", "adaptive", 0, 0, 0},
+		{[]byte{3, 1, 6}, "transparency", "ambient", 1, 6, 6},
+		{[]byte{3, 2, 0}, "transparency", "vocal", 0, 0, 0},
+	}
+	for _, tc := range cases {
+		var st DeviceState
+		st.applyTLV(TLV{Cmd: cmdANCSetting, Data: tc.data})
+		if st.Mode != tc.wantMode || st.ANC == nil || st.ANC.Scene != tc.wantScene ||
+			st.ANC.MinLevel != tc.wantMin || st.ANC.MaxLevel != tc.wantMax || st.ANC.Level != tc.wantLevel {
+			t.Fatalf("input %v: got mode=%q anc=%+v", tc.data, st.Mode, st.ANC)
+		}
+	}
+	if clampANCLevel(ancModeTransparency, transSceneAmbient, 9) != 6 {
+		t.Fatal("expected transparency clamp to 6")
+	}
+	if clampANCLevel(ancModeTransparency, transSceneAmbient, 0) != 1 {
+		t.Fatal("expected transparency clamp to 1")
+	}
+	if clampANCLevel(ancModeANC, ancSceneAdaptive, 2) != 0 {
+		t.Fatal("expected adaptive ANC clamp to 0")
+	}
+}

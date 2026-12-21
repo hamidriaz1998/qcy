@@ -23,7 +23,8 @@ Usage:
 Commands:
   status [--json]                     Read full device state
   watch                               Stream JSON state lines; accept commands on stdin
-  mode | anc <off|anc|transparency> [subScene] [level]
+  mode | anc <off|anc|adaptive|indoor|commute|noisy|wind|transparency|vocal> [level|subScene level]
+  transparency <1-6|vocal>            Set transparency level (1-6) or vocal enhance
   game <on|off>                       Low-latency game mode
   sleep <on|off>                      Sleep mode
   ldac <on|off>                       LDAC codec switch
@@ -84,27 +85,59 @@ func applyCommand(c *bleClient, st *DeviceState, args []string) error {
 
 	case "mode", "anc":
 		if len(args) < 2 {
-			return fmt.Errorf("usage: mode <off|anc|transparency> [subScene] [level]")
+			return fmt.Errorf("usage: mode <off|anc|adaptive|indoor|commute|noisy|wind|transparency|vocal> [level | subScene level]")
 		}
-		m, err := parseANCMode(args[1])
+		target := args[1]
+		extra := args[2:]
+		// Allow `qcy anc indoor 2` or `qcy mode anc adaptive` as well as `qcy mode anc 1 2`.
+		if len(extra) >= 1 {
+			if _, _, _, err := parseANCMode(extra[0]); err == nil && strings.EqualFold(target, "anc") {
+				target = extra[0]
+				extra = extra[1:]
+			}
+		}
+		m, sub, lvl, err := parseANCMode(target)
 		if err != nil {
 			return err
 		}
-		var sub, lvl byte
-		if len(args) >= 3 {
-			if sub, err = parseU8(args[2]); err != nil {
+		if len(extra) == 1 {
+			if lvl, err = parseU8(extra[0]); err != nil {
+				return err
+			}
+		} else if len(extra) >= 2 {
+			if sub, err = parseU8(extra[0]); err != nil {
+				return err
+			}
+			if lvl, err = parseU8(extra[1]); err != nil {
 				return err
 			}
 		}
-		if len(args) >= 4 {
-			if lvl, err = parseU8(args[3]); err != nil {
-				return err
-			}
-		}
+		lvl = clampANCLevel(m, sub, lvl)
 		if err := c.writeCmd(c.paths.write, cmdSetANC(m, sub, lvl)); err != nil {
 			return err
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(800 * time.Millisecond)
+		return c.writeCmd(c.paths.write, cmdRequest(cmdANCSetting))
+
+	case "transparency", "transparent":
+		if len(args) < 2 {
+			return fmt.Errorf("usage: transparency <1-6|vocal>")
+		}
+		sub := transSceneAmbient
+		var lvl byte
+		if strings.EqualFold(args[1], "vocal") || strings.EqualFold(args[1], "voice") {
+			sub = transSceneVocal
+		} else {
+			var err error
+			if lvl, err = parseU8(args[1]); err != nil {
+				return err
+			}
+		}
+		lvl = clampANCLevel(ancModeTransparency, sub, lvl)
+		if err := c.writeCmd(c.paths.write, cmdSetANC(ancModeTransparency, sub, lvl)); err != nil {
+			return err
+		}
+		time.Sleep(800 * time.Millisecond)
 		return c.writeCmd(c.paths.write, cmdRequest(cmdANCSetting))
 
 	case "game":
@@ -442,7 +475,16 @@ func printHumanStatus(st DeviceState) {
 			st.Battery.Case, chargeFlag(st.Battery.CaseCharging))
 	}
 	if st.ANC != nil {
-		fmt.Printf("ANC:      %s (mode=%d subScene=%d level=%d)\n", st.ANC.Mode, st.ANC.ModeID, st.ANC.SubScene, st.ANC.Level)
+		scene := st.ANC.Scene
+		if scene != "" && scene != st.ANC.Mode {
+			fmt.Printf("ANC:      %s / %s (mode=%d subScene=%d level=%d", st.ANC.Mode, scene, st.ANC.ModeID, st.ANC.SubScene, st.ANC.Level)
+		} else {
+			fmt.Printf("ANC:      %s (mode=%d subScene=%d level=%d", st.ANC.Mode, st.ANC.ModeID, st.ANC.SubScene, st.ANC.Level)
+		}
+		if st.ANC.MaxLevel > 0 {
+			fmt.Printf(", range %d..%d", st.ANC.MinLevel, st.ANC.MaxLevel)
+		}
+		fmt.Println(")")
 	}
 	fmt.Printf("Switches: game=%s sleep=%s ldac=%s multipoint=%s wear=%s\n",
 		fmtBoolPtr(st.Switches.Game), fmtBoolPtr(st.Switches.Sleep),

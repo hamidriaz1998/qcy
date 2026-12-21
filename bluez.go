@@ -186,7 +186,20 @@ func discoverAndConnect(ctx context.Context, targetAddr string, scanTimeout time
 	_ = devObj.Call(propsInterface+".Get", 0, deviceInterface, "Connected").Store(&connected)
 	if !connected {
 		if err := devObj.Call(deviceInterface+".Connect", 0).Err; err != nil {
-			return nil, fmt.Errorf("connect %s: %w", addr, err)
+			if strings.Contains(err.Error(), "InProgress") || strings.Contains(err.Error(), "In Progress") {
+				waitDeadline := time.Now().Add(10 * time.Second)
+				for !connected && time.Now().Before(waitDeadline) {
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-time.After(250 * time.Millisecond):
+					}
+					_ = devObj.Call(propsInterface+".Get", 0, deviceInterface, "Connected").Store(&connected)
+				}
+			}
+			if !connected {
+				return nil, fmt.Errorf("connect %s: %w", addr, err)
+			}
 		}
 	}
 
